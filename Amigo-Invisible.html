@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Amigo invisible</title>
+<meta name="claude:search" content="Sorteo de amigo invisible para grupos que no están juntos. Cada persona ingresa la lista de nombres y un código compartido, elige su nombre y ve solo a quién le toca regalar. Nadie se saca a sí mismo y nadie queda repetido. Tema navideño en verde y rojo.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#f4f7f5;--card:#ffffff;--ink:#16261e;--mute:#5b6e64;--pine:#1f4d38;--berry:#b3243f;--line:#cfdcd5;--onpine:#ffffff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a15;--card:#18271f;--ink:#eaf2ed;--mute:#9bb0a5;--pine:#5fbf8f;--berry:#ff7b92;--line:#2c4237;--onpine:#0f1a15}}
+:root[data-theme="dark"]{--bg:#0f1a15;--card:#18271f;--ink:#eaf2ed;--mute:#9bb0a5;--pine:#5fbf8f;--berry:#ff7b92;--line:#2c4237;--onpine:#0f1a15}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+main{max-width:520px;margin:0 auto;padding:28px 18px 48px}
+h1{font-size:2.4rem;line-height:1.05;margin:0 0 6px;font-weight:800;color:var(--pine);letter-spacing:-.02em}
+p.lead{margin:0 0 22px;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+label{display:block;font-weight:600;margin:0 0 6px}
+small{display:block;color:var(--mute);margin:-2px 0 8px}
+textarea,input,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
+textarea{min-height:120px;resize:vertical}
+textarea:focus,input:focus,select:focus,button:focus-visible{outline:3px solid var(--pine);outline-offset:1px}
+.row{margin-bottom:16px}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:13px 16px;cursor:pointer;width:100%;background:var(--pine);color:var(--onpine)}
+button.ghost{background:transparent;color:var(--pine);border:1px solid var(--line);margin-top:10px}
+#confirm{display:none;margin-top:14px;padding:14px;border:2px solid var(--berry);border-radius:12px}
+#confirm p{margin:0 0 12px;font-weight:600}
+#err{color:var(--berry);font-weight:600;margin:10px 0 0;min-height:1.4em}
+#result{display:none;text-align:center;border:2px solid var(--berry)}
+#result .who{font-size:2.3rem;font-weight:800;color:var(--berry);line-height:1.1;margin:8px 0 14px;overflow-wrap:anywhere}
+#result p{margin:0;color:var(--mute)}
+@media (prefers-reduced-motion:no-preference){#result.show{animation:pop .35s ease-out}@keyframes pop{from{transform:scale(.96);opacity:0}to{transform:none;opacity:1}}}
+</style>
+</head>
+<body>
+<main>
+<h1>Amigo invisible</h1>
+<p class="lead">Todos cargan la misma lista y el mismo código. Cada uno ve solo su resultado.</p>
+
+<div class="card" id="setup">
+  <div class="row">
+    <label for="names">Participantes</label>
+    <small>Ya están los 8. Si cambiás algo, que todos tengan la misma lista.</small>
+    <textarea id="names" placeholder="Un nombre por línea">Pablo
+Sole
+Martín
+Virginia
+Agustín
+Graciela Q
+Graciela C
+Alejandro</textarea>
+  </div>
+  <div class="row">
+    <label for="code">Código secreto del grupo</label>
+    <small>Cualquier palabra o frase. Si cambia, cambia el sorteo.</small>
+    <input id="code" autocomplete="off" placeholder="Navidad 2026">
+  </div>
+  <div class="row">
+    <label for="me">¿Quién sos?</label>
+    <select id="me"><option value="">Elegí tu nombre</option></select>
+    <small id="lockmsg" style="display:none;margin-top:8px">Tu nombre quedó fijado en este dispositivo.</small>
+  </div>
+  <button id="go" type="button">Ver a quién le regalo</button>
+  <button id="copy" class="ghost" type="button">Copiar invitación para el grupo</button>
+  <div id="err" role="alert"></div>
+  <div id="confirm" role="alertdialog"><p id="cmsg"></p><button id="cyes" type="button">Sí, soy yo</button><button id="cno" class="ghost" type="button">Cancelar</button></div>
+</div>
+
+<div class="card" id="result" aria-live="polite">
+  <p>Te toca regalarle a</p>
+  <div class="who" id="who"></div>
+  <p>No se lo cuentes a nadie.</p>
+  <button id="hide" class="ghost" type="button">Ocultar resultado</button>
+</div>
+</main>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var norm=function(s){return s.trim().replace(/\s+/g,' ').toLowerCase()};
+  var LK='amigoInvisibleNombre';
+  function getLock(){try{var v=localStorage.getItem(LK);return v?JSON.parse(v):null}catch(e){return null}}
+  function setLock(v){try{if(v)localStorage.setItem(LK,JSON.stringify(v));else localStorage.removeItem(LK)}catch(e){}}
+
+  function parse(){
+    var seen={},list=[];
+    $('names').value.split('\n').forEach(function(l){
+      var t=l.trim().replace(/\s+/g,' ');
+      if(!t)return;
+      var k=norm(t);
+      if(!seen[k]){seen[k]=1;list.push({key:k,label:t})}
+    });
+    list.sort(function(a,b){return a.key<b.key?-1:a.key>b.key?1:0});
+    return list;
+  }
+
+  function fillSelect(){
+    var list=parse(),sel=$('me'),cur=sel.value;
+    sel.innerHTML='<option value="">Elegí tu nombre</option>';
+    list.forEach(function(p){var o=document.createElement('option');o.value=p.key;o.textContent=p.label;sel.appendChild(o)});
+    var lk=getLock();
+    if(lk){
+      if(!list.some(function(p){return p.key===lk.key})){var o=document.createElement('option');o.value=lk.key;o.textContent=lk.label;sel.appendChild(o)}
+      sel.value=lk.key;sel.disabled=true;$('lockmsg').style.display='block';
+    }else{
+      sel.disabled=false;$('lockmsg').style.display='none';
+      if(cur)sel.value=cur;
+    }
+  }
+
+  function xmur3(str){
+    var h=1779033703^str.length;
+    for(var i=0;i<str.length;i++){h=Math.imul(h^str.charCodeAt(i),3432918353);h=h<<13|h>>>19}
+    return function(){h=Math.imul(h^h>>>16,2246822507);h=Math.imul(h^h>>>13,3266489909);return(h^=h>>>16)>>>0}
+  }
+  function mulberry32(a){
+    return function(){a|=0;a=a+1831565813|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+  }
+
+  // Sattolo: genera un único ciclo, así nadie se saca a sí mismo y cada uno recibe exactamente un regalo.
+  function draw(list,code){
+    var seed=xmur3(norm(code)+'|'+list.map(function(p){return p.key}).join('|'))();
+    var rnd=mulberry32(seed);
+    var order=list.map(function(_,i){return i});
+    for(var i=order.length-1;i>0;i--){
+      var j=Math.floor(rnd()*i);
+      var t=order[i];order[i]=order[j];order[j]=t;
+    }
+    var map={};
+    for(var k=0;k<order.length;k++){
+      map[list[order[k]].key]=list[order[(k+1)%order.length]];
+    }
+    return map;
+  }
+
+  $('names').addEventListener('input',fillSelect);
+  function checkReset(){if(location.hash==='#reiniciar'){setLock(null);$('result').style.display='none';$('who').textContent='';fillSelect()}}
+  window.addEventListener('hashchange',checkReset);
+  checkReset();
+  fillSelect();
+
+  $('go').addEventListener('click',function(){
+    var err=$('err');err.textContent='';
+    var list=parse(),code=$('code').value;
+    if(list.length<3){err.textContent='Hacen falta al menos 3 participantes.';return}
+    if(!norm(code)){err.textContent='Escribí el código secreto del grupo.';return}
+    var me=$('me').value;
+    if(!me){err.textContent='Elegí tu nombre en la lista.';return}
+    if(!getLock()){
+      var opt=$('me').options[$('me').selectedIndex];
+      $('cmsg').textContent='Vas a ver el resultado de '+opt.textContent+'. Después no vas a poder cambiar de nombre en este dispositivo. ¿Sos '+opt.textContent+'?';
+      $('confirm').style.display='block';
+      return;
+    }
+    var res=draw(list,code)[me];
+    if(!res){err.textContent='Tu nombre no está en la lista de participantes.';return}
+    $('who').textContent=res.label;
+    var r=$('result');r.style.display='block';r.classList.remove('show');void r.offsetWidth;r.classList.add('show');
+    r.scrollIntoView({block:'nearest'});
+  });
+
+  $('cyes').addEventListener('click',function(){
+    var sel=$('me'),opt=sel.options[sel.selectedIndex];
+    setLock({key:sel.value,label:opt.textContent});
+    $('confirm').style.display='none';
+    fillSelect();
+    $('go').click();
+  });
+  $('cno').addEventListener('click',function(){$('confirm').style.display='none'});
+
+  $('hide').addEventListener('click',function(){
+    $('result').style.display='none';$('who').textContent='';
+  });
+
+  $('copy').addEventListener('click',function(){
+    var err=$('err');err.textContent='';
+    var list=parse();
+    if(list.length<3){err.textContent='Primero cargá al menos 3 participantes.';return}
+    var txt='Amigo invisible\nParticipantes:\n'+list.map(function(p){return '- '+p.label}).join('\n')+'\nCódigo: '+($('code').value||'(acordalo con el grupo)')+'\nCada uno carga esta lista y el código, elige su nombre y ve a quién le toca.';
+    var done=function(){err.style.color='var(--pine)';err.textContent='Copiado. Pegalo en el grupo de WhatsApp.'};
+    var fail=function(){err.style.color='';err.textContent='No se pudo copiar automáticamente.'};
+    try{navigator.clipboard.writeText(txt).then(done,fail)}catch(e){fail()}
+  });
+})();
+</script>
+</body>
+</html>
