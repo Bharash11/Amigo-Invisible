@@ -157,19 +157,27 @@ Tegui</textarea>
     return function(){a|=0;a=a+1831565813|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
   }
 
+  // Parejas (quien regala -> quien recibe) que ya salieron el año pasado: no se pueden repetir.
+  var BAN=[['agustín','pablo'],['martín','agustín'],['virginia','sole'],['sole','virginia'],['pablo','martín']];
   // Sattolo: genera un único ciclo, así nadie se saca a sí mismo y cada uno recibe exactamente un regalo.
   function draw(list,code){
     var seed=xmur3(norm(code)+'|'+list.map(function(p){return p.key}).join('|'))();
     var rnd=mulberry32(seed);
-    var order=list.map(function(_,i){return i});
-    for(var i=order.length-1;i>0;i--){
-      var j=Math.floor(rnd()*i);
-      var t=order[i];order[i]=order[j];order[j]=t;
-    }
-    var map={};
-    for(var k=0;k<order.length;k++){
-      map[list[order[k]].key]=list[order[(k+1)%order.length]];
-    }
+    var n=list.length,map,ok,tries=0;
+    do{
+      var order=list.map(function(_,i){return i});
+      for(var i=n-1;i>0;i--){
+        var j=Math.floor(rnd()*i);
+        var t=order[i];order[i]=order[j];order[j]=t;
+      }
+      map={};ok=true;
+      for(var k=0;k<n;k++){
+        var g=list[order[k]],r=list[order[(k+1)%n]];
+        map[g.key]=r;
+        if(BAN.some(function(b){return b[0]===g.key&&b[1]===r.key}))ok=false;
+      }
+      tries++;
+    }while(!ok&&tries<20000);
     return map;
   }
 
